@@ -34,14 +34,17 @@ def git_text(*argv):
     return git(*argv).decode("utf-8").strip()
 
 
-def require_clean():
+def require_ready_repository():
     if Path.cwd().resolve() != Path(git_text("rev-parse", "--show-toplevel")).resolve():
         raise ValueError("run from the repository root")
-    if git("status", "--porcelain=v1", "-z", "--untracked-files=all"):
-        raise ValueError("dirty worktree or index; preserve and review changes first")
     for ref in ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"):
         if Path(git_text("rev-parse", "--git-path", ref)).exists():
             raise ValueError(f"Git operation in progress: {ref}")
+
+
+def require_clean():
+    if git("status", "--porcelain=v1", "-z", "--untracked-files=all"):
+        raise ValueError("dirty worktree or index; preserve and review changes first")
 
 
 def check_path(path):
@@ -65,6 +68,22 @@ def check_text(data):
         raise ValueError("credential-like content detected; value withheld")
 
 
+def scan_changes(changes):
+    fields = changes.rstrip(b"\0").split(b"\0") if changes else []
+    for meta, raw_path in zip(fields[::2], fields[1::2], strict=True):
+        path = raw_path.decode("utf-8")
+        check_path(path)
+        _, mode, _, blob, status = meta.split()
+        if status == b"D":
+            continue
+        if mode not in (b"100644", b"100755"):
+            raise ValueError("only regular files are allowed")
+        object_id = blob.decode("ascii")
+        if int(git_text("cat-file", "-s", object_id)) > MAX_BYTES:
+            raise ValueError("oversized Git blob")
+        check_text(git("cat-file", "blob", object_id))
+
+
 def scan(base):
     base = git_text("rev-parse", "--verify", base + "^{commit}")
     git("merge-base", "--is-ancestor", base, "HEAD")
@@ -76,19 +95,7 @@ def scan(base):
         if len(parent) != 2:
             raise ValueError("handoff range must be linear")
         changes = git("diff-tree", "--no-commit-id", "-r", "--raw", "--no-renames", "-z", rev)
-        fields = changes.rstrip(b"\0").split(b"\0") if changes else []
-        for meta, raw_path in zip(fields[::2], fields[1::2], strict=True):
-            path = raw_path.decode("utf-8")
-            check_path(path)
-            _, mode, _, blob, status = meta.split()
-            if status == b"D":
-                continue
-            if mode not in (b"100644", b"100755"):
-                raise ValueError("only regular files are allowed")
-            object_id = blob.decode("ascii")
-            if int(git_text("cat-file", "-s", object_id)) > MAX_BYTES:
-                raise ValueError("oversized Git blob")
-            check_text(git("cat-file", "blob", object_id))
+        scan_changes(changes)
     print(f"Scanned {len(revisions)} commits. Review full diff and classification before push.")
 
 
@@ -152,6 +159,7 @@ def main():
     save.add_argument("--environment", required=True)
     restore.add_argument("--allow-detached", action="store_true")
     sub.add_parser("scan").add_argument("base")
+    sub.add_parser("scan-staged")
     apply = sub.add_parser("apply")
     apply.add_argument("receipt", type=Path)
     apply.add_argument("evidence", type=Path)
@@ -159,6 +167,14 @@ def main():
     apply.add_argument("--allow-detached", action="store_true")
     args = parser.parse_args()
     try:
+        require_ready_repository()
+        if args.operation == "scan-staged":
+            changes = git("diff", "--cached", "--raw", "--no-abbrev", "--no-renames", "-z")
+            if not changes:
+                raise ValueError("nothing staged")
+            scan_changes(changes)
+            print("Staged scope and credential check passed. Review the diff before committing.")
+            return 0
         require_clean()
         if args.operation == "scan":
             scan(args.base)

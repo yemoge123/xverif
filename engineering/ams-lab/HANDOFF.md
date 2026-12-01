@@ -10,7 +10,7 @@
 
 ## 保存与恢复
 
-1. 用小提交保存明确列出的本次文件。审查 `git status`、`git diff --cached`，写本 checkpoint 的唯一下一步，并保存实际测试 stdout 和退出码。大型证据放获准的 Drive 位置并保留 SHA256。
+1. 用小提交保存明确列出的本次文件。用 `python engineering/ams-lab/checkpoint.py scan-staged` 在提交前检查暂存区，审查 `git status`、`git diff --cached`，写本 checkpoint 的唯一下一步，并保存实际测试 stdout 和退出码。大型证据放获准的 Drive 位置并保留 SHA256。
 2. 在干净的分支上运行 `python engineering/ams-lab/checkpoint.py save <receipt.json> <test.log> --task <task-id> --environment <profile-and-versions>`。回执放工作树外，可独立分发。收据把真实 HEAD、状态文件、锁和日志绑定在一起。源码 HEAD 不写入它自身。
 3. 在目标 checkout 执行 `python engineering/ams-lab/checkpoint.py verify <receipt.json> <test.log>`。只读恢复副本可以显式加 `--allow-detached`。接着跑目标环境 Smoke，并从 checkpoint 的唯一下一步继续。任何 SHA、分支、证据或环境差异先处理再继续。
 
