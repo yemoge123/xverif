@@ -50,4 +50,4 @@ fi
 "$venv/bin/python" "$lab/verify_env.py" "$lock"
 "$venv/bin/python" -m pip check
 "$venv/bin/python" -m coverage --version
-"$venv/bin/python" -m pytest -c "$lab/pytest.ini" "$lab/tests"
+"$venv/bin/python" -m pytest --capture=sys -c "$lab/pytest.ini" "$lab/tests"
